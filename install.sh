@@ -18,7 +18,13 @@ fail() { say "ERROR: $*"; exit 1; }
 BOARD="$(ubus call system board 2>/dev/null || true)"
 MODEL="$(printf '%s' "$BOARD" | jsonfilter -e '@.model' 2>/dev/null || true)"
 BOARD_ID="$(printf '%s' "$BOARD" | jsonfilter -e '@.board_name' 2>/dev/null || true)"
-ARCH="$(opkg print-architecture 2>/dev/null | tail -n 1 || apk --print-arch 2>/dev/null || true)"
+if command -v opkg >/dev/null 2>&1; then
+  ARCH="$(opkg print-architecture 2>/dev/null | tail -n 1)"
+elif command -v apk >/dev/null 2>&1; then
+  ARCH="$(apk --print-arch 2>/dev/null || true)"
+else
+  ARCH="unknown"
+fi
 FREE_KB="$(df -Pk /overlay 2>/dev/null | awk 'NR==2 {print $4}' || echo unknown)"
 
 {
@@ -38,7 +44,7 @@ FREE_KB="$(df -Pk /overlay 2>/dev/null | awk 'NR==2 {print $4}' || echo unknown)
   ip route 2>/dev/null || route -n 2>/dev/null || true
   say ""
   say "Network config (sanitized UCI):"
-  uci show network 2>/dev/null || true
+  uci show network 2>/dev/null | sed -E "s/(\\.password=).*/\\1'[hidden]'/; s/(\\.key=).*/\\1'[hidden]'/; s/(\\.username=).*/\\1'[hidden]'/" || true
   say ""
   say "Wireless config (SSID values omitted):"
   uci show wireless 2>/dev/null | sed -E "s/(\.ssid=).*/\1'[hidden]'/; s/(\.key=).*/\1'[hidden]'/; s/(\.password=).*/\1'[hidden]'/" || true
@@ -62,7 +68,7 @@ for f in network wireless firewall dhcp uhttpd; do
 done
 if [ -n "$FILES" ]; then
   # shellcheck disable=SC2086
-  tar -czf "$BACKUP_DIR/config-$STAMP.tar.gz" $FILES 2>/dev/null || fail "Could not create config backup."
+  tar -czf "$BACKUP_DIR/config-$STAMP.tar.gz" -C / $FILES 2>/dev/null || fail "Could not create config backup."
   say "Backup: $BACKUP_DIR/config-$STAMP.tar.gz"
 else
   say "No standard UCI config files found; no archive created."
